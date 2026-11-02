@@ -12,6 +12,7 @@ import { BaseErrorBoundary } from './components/base'
 import { router } from './pages/_routers'
 import { AppDataProvider } from './providers/app-data-provider'
 import { WindowProvider } from './providers/window'
+import { uiHeartbeat } from './services/cmds'
 import { FALLBACK_LANGUAGE, initializeLanguage } from './services/i18n'
 import {
   preloadAppData,
@@ -39,6 +40,25 @@ if (!container) {
 
 disableWebViewShortcuts()
 
+const UI_HEARTBEAT_INTERVAL_MS = 5000
+
+// 向后端上报渲染心跳，供 Rust 侧看门狗判断 WebView2 渲染进程是否死锁。
+// 渲染进程一旦冻结，这里的定时器也随之停止，后端即可识别并重建窗口。
+const startUiHeartbeat = () => {
+  const beat = () => {
+    void uiHeartbeat().catch(() => {})
+  }
+
+  beat()
+  window.setInterval(beat, UI_HEARTBEAT_INTERVAL_MS)
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      beat()
+    }
+  })
+}
+
 const initializeApp = (initialThemeMode: 'light' | 'dark') => {
   const contexts = [
     <ThemeModeProvider key="theme" initialState={initialThemeMode} />,
@@ -62,6 +82,8 @@ const initializeApp = (initialThemeMode: 'light' | 'dark') => {
       </ComposeContextProvider>
     </React.StrictMode>,
   )
+
+  startUiHeartbeat()
 }
 
 const bootstrap = async () => {

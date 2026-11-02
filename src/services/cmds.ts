@@ -310,6 +310,10 @@ export async function restartApp() {
   return invoke<void>('restart_app')
 }
 
+export async function uiHeartbeat() {
+  return invoke<void>('ui_heartbeat')
+}
+
 export async function getAppDir() {
   return invoke<string>('get_app_dir')
 }

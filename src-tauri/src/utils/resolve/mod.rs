@@ -54,6 +54,7 @@ pub fn resolve_setup_async() {
         init_verge_config().await;
         Config::verify_config_initialization().await;
         init_window().await;
+        WindowManager::start_renderer_watchdog();
 
         let core_init = AsyncHandler::spawn(|| async {
             init_service_manager().await;

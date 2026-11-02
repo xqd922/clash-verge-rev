@@ -3,7 +3,8 @@ use clash_verge_limiter::Limiter;
 use clash_verge_logging::{Type, logging};
 use once_cell::sync::Lazy;
 use std::pin::Pin;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Manager as _, WebviewWindow, Wry};
 
 /// 窗口操作结果
@@ -53,6 +54,45 @@ fn should_handle_window_operation() -> bool {
         logging!(debug, Type::Window, "window operation rate limited");
     }
     allow
+}
+
+// ─── 渲染进程心跳 / 看门狗 ────────────────────────────────────────────────
+//
+// WebView2 的渲染进程偶尔会死锁：窗口停在最后一帧、所有交互无响应，但 Rust
+// 主进程与内核仍然正常（上游 issue #8284）。前端每 5 秒上报一次心跳，看门狗
+// 在窗口可见却连续一段时间收不到心跳时主动重建主窗口，避免只能手动重启。
+
+/// 前端最近一次心跳（毫秒时间戳，0 表示尚未收到）
+static UI_LAST_HEARTBEAT_MS: AtomicU64 = AtomicU64::new(0);
+
+/// 超过该时长没有心跳即视为渲染进程卡死。
+/// 取 3 分钟而不是几十秒：窗口被其他窗口完全遮挡时，浏览器会把定时器
+/// 节流到每分钟一次，心跳会变慢，但不会超过这个阈值。
+const RENDERER_HUNG_THRESHOLD_MS: u64 = 180_000;
+/// 看门狗检查间隔
+const RENDERER_WATCHDOG_INTERVAL: Duration = Duration::from_secs(20);
+/// 连续多少次检查都判定卡死才执行重建（避免系统休眠恢复时误判）
+const RENDERER_WATCHDOG_STALE_CHECKS: u8 = 2;
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// 记录前端渲染进程心跳
+pub fn record_ui_heartbeat() {
+    UI_LAST_HEARTBEAT_MS.store(now_ms(), Ordering::Release);
+}
+
+fn reset_ui_heartbeat() {
+    UI_LAST_HEARTBEAT_MS.store(0, Ordering::Release);
+}
+
+fn renderer_heartbeat_is_stale() -> bool {
+    let last = UI_LAST_HEARTBEAT_MS.load(Ordering::Acquire);
+    last != 0 && now_ms().saturating_sub(last) > RENDERER_HUNG_THRESHOLD_MS
 }
 
 /// 统一的窗口管理器
@@ -123,6 +163,13 @@ impl WindowManager {
         logging!(debug, Type::Window, "{}", Self::get_window_status_info());
 
         let current_state = Self::get_main_window_state();
+
+        // 窗口可见但前端长时间无心跳：WebView2 渲染进程可能已死锁，
+        // 此时单纯显示/聚焦窗口无效，直接重建主窗口。
+        if Self::renderer_is_hung() {
+            logging!(warn, Type::Window, "检测到前端渲染进程无响应，重建主窗口");
+            return Self::recover_hung_renderer().await;
+        }
 
         match current_state {
             WindowState::NotExist => {
@@ -282,6 +329,62 @@ impl WindowManager {
     /// 检查窗口是否最小化
     pub fn is_main_window_minimized(window: Option<&WebviewWindow<Wry>>) -> bool {
         window.map(|w| w.is_minimized().unwrap_or(false)).unwrap_or(false)
+    }
+
+    /// 主窗口可见但渲染进程长时间无心跳
+    fn renderer_is_hung() -> bool {
+        let Some(window) = Self::get_main_window() else {
+            return false;
+        };
+
+        // 仅当窗口真正可见且未最小化时判断：窗口隐藏/最小化时浏览器会
+        // 节流定时器，心跳变慢属于正常现象。
+        if !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
+            return false;
+        }
+
+        renderer_heartbeat_is_stale()
+    }
+
+    /// 销毁并重建卡死的主窗口
+    async fn recover_hung_renderer() -> WindowOperationResult {
+        logging!(warn, Type::Window, "前端渲染进程无响应，开始重建主窗口");
+
+        // 清零心跳，避免新窗口尚未启动时被重复判定为卡死
+        reset_ui_heartbeat();
+        Self::destroy_main_window();
+
+        // 等待旧窗口完全销毁后再创建同 label 的新窗口
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        if Self::create_window(true).await {
+            logging!(info, Type::Window, "主窗口已重建");
+            WindowOperationResult::Created
+        } else {
+            logging!(warn, Type::Window, "主窗口重建失败");
+            WindowOperationResult::Failed
+        }
+    }
+
+    /// 启动渲染进程看门狗：WebView2 渲染进程死锁时自动恢复主窗口
+    pub fn start_renderer_watchdog() {
+        tauri::async_runtime::spawn(async move {
+            let mut stale_checks = 0_u8;
+
+            loop {
+                tokio::time::sleep(RENDERER_WATCHDOG_INTERVAL).await;
+
+                if Self::renderer_is_hung() {
+                    stale_checks = stale_checks.saturating_add(1);
+                    if stale_checks >= RENDERER_WATCHDOG_STALE_CHECKS {
+                        stale_checks = 0;
+                        let _ = Self::recover_hung_renderer().await;
+                    }
+                } else {
+                    stale_checks = 0;
+                }
+            }
+        });
     }
 
     /// 创建新窗口,防抖避免重复调用

@@ -4,6 +4,12 @@ use crate::{cmd::StringifyErr as _, feat, utils::dirs};
 use smartstring::alias::String;
 use tauri::{AppHandle, Manager as _};
 
+/// 前端渲染进程心跳，用于检测 WebView2 渲染进程死锁
+#[tauri::command]
+pub fn ui_heartbeat() {
+    crate::utils::window_manager::record_ui_heartbeat();
+}
+
 /// 打开应用程序所在目录
 #[tauri::command]
 pub async fn open_app_dir() -> CmdResult<()> {
