@@ -32,7 +32,7 @@ import { StackModeSwitch } from './stack-mode-switch'
 
 const OS = getSystem()
 
-const DEFAULT_TUN_STACK = 'mips'
+const DEFAULT_TUN_STACK = 'mixed'
 const MAC_ADDRESS_PATTERN = /^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/
 
 const splitList = (value: string) =>
