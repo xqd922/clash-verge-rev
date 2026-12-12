@@ -1,3 +1,17 @@
+## v(7.0.43)
+
+### 变更
+
+- 新增本机 IPv6 就绪监听：切网后地址一进入 Preferred 就通知前端并立即重测当前节点，不再等 url-test 周期
+- TUN 开启 IPv6 时显式写入 `inet6-address`；运行期检测到 IPv6 就绪后通过 `PATCH /configs` 重建 TUN，补上 IPv6 地址与路由，无需重启核心
+- 新增 `get_network_status` 命令，可查询本机 IPv6 是否就绪
+
+### 修复
+
+- 修复 IPv6-only 节点在切换网络后短时间显示 Error：本机 IPv6 就绪后立即重测，并对瞬时超时重试一次
+- 修复 TUN 启动时本机 IPv6 尚未就绪导致 TUN 只有 IPv4 的问题：运行期补回 IPv6 地址与路由
+- DNS 覆写改为合并而非整体替换，避免覆盖 `use_tun()` 写入的 `dns.ipv6`；IPv6 + fake-ip 缺少 `fake-ip-range6` 时补默认值
+
 ## v(7.0.42)
 
 ### 变更
