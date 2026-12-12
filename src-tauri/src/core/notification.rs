@@ -14,6 +14,7 @@ pub enum FrontendEvent<'a> {
     TimerUpdated { profile_index: &'a String },
     ProfileUpdateStarted { uid: &'a String },
     ProfileUpdateCompleted { uid: &'a String },
+    NetworkChanged { ipv6_ready: bool },
 }
 
 #[derive(Debug)]
@@ -41,6 +42,9 @@ impl NotificationSystem {
             FrontendEvent::TimerUpdated { profile_index } => ("verge://timer-updated", Ok(json!(profile_index))),
             FrontendEvent::ProfileUpdateStarted { uid } => ("profile-update-started", Ok(json!({ "uid": uid }))),
             FrontendEvent::ProfileUpdateCompleted { uid } => ("profile-update-completed", Ok(json!({ "uid": uid }))),
+            FrontendEvent::NetworkChanged { ipv6_ready } => {
+                ("verge://network-changed", Ok(json!({ "ipv6_ready": ipv6_ready })))
+            }
         }
     }
 

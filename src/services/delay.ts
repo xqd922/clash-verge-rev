@@ -11,6 +11,14 @@ export interface DelayUpdate {
 
 const CACHE_TTL = 30 * 60 * 1000
 
+const PRESET_NAMES = new Set([
+  'DIRECT',
+  'REJECT',
+  'REJECT-DROP',
+  'PASS',
+  'COMPATIBLE',
+])
+
 class DelayManager {
   private cache = new Map<string, DelayUpdate>()
   // 全局默认测速 URL + 每组可覆盖
@@ -160,6 +168,30 @@ class DelayManager {
     return -1
   }
 
+  /** 网络切换/IPv6 就绪后丢弃旧的超时结果，避免 UI 长时间显示 Error。 */
+  clearCache() {
+    this.cache.clear()
+  }
+
+  /** 立即重测各组当前选中的节点，用于网络切换后恢复显示。 */
+  async retestSelected(groups: IProxyGroupItem[], timeout: number) {
+    const seen = new Set<string>()
+    const tasks: Promise<DelayUpdate>[] = []
+
+    for (const group of groups) {
+      const selected = group.now
+      if (!selected || seen.has(selected)) continue
+
+      const proxy = group.all?.find((item) => item.name === selected)
+      if (!proxy || PRESET_NAMES.has(proxy.name)) continue
+
+      seen.add(selected)
+      tasks.push(this.checkDelay(proxy.name, group.name, timeout))
+    }
+
+    await Promise.allSettled(tasks)
+  }
+
   async checkDelay(
     name: string,
     group: string,
@@ -169,23 +201,37 @@ class DelayManager {
     this.setDelay(name, group, -2)
 
     const startTime = Date.now()
+    const url = this.getUrl(group)
+
+    const attempt = () => delayProxyByName(name, url, timeout)
+    const settle = (result: { delay: number }) =>
+      this.setDelay(name, group, result.delay, {
+        elapsed: Date.now() - startTime,
+      })
 
     try {
-      const url = this.getUrl(group)
+      let result = await attempt()
 
-      // 直接调用 mihomo API，超时由 mihomo 内核控制（timeout + 5s）
-      const result = await delayProxyByName(name, url, timeout)
+      // mihomo 在自身 URLTest 超时时返回 0。网络切换瞬间的首次失败
+      // 往往只是 IPv6 地址还在 DAD，重试一次即可吸收这段窗口。
+      if (result.delay === 0) {
+        result = await attempt()
+      }
 
-      const delay = result.delay
-      const elapsed = Date.now() - startTime
-
-      return this.setDelay(name, group, delay, { elapsed })
+      return settle(result)
     } catch (error) {
-      console.error(`[DelayManager] 延迟测试出错，代理: ${name}`, error)
-      const delay = 1e6 // error
-      const elapsed = Date.now() - startTime
-
-      return this.setDelay(name, group, delay, { elapsed })
+      try {
+        return settle(await attempt())
+      } catch (retryError) {
+        console.error(
+          `[DelayManager] 延迟测试出错，代理: ${name}`,
+          error,
+          retryError,
+        )
+        return this.setDelay(name, group, 1e6, {
+          elapsed: Date.now() - startTime,
+        })
+      }
     }
   }
 

@@ -57,6 +57,11 @@ pub fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
                 revise!(dns_val, "fake-ip-range", "198.18.0.1/16");
             }
 
+            // fake-ip + IPv6 缺少 range6 时 AAAA 无法分配 fake IP。
+            if ipv6_val && !dns_val.contains_key(Value::from("fake-ip-range6")) {
+                revise!(dns_val, "fake-ip-range6", "2001:2::0/64");
+            }
+
             #[cfg(target_os = "macos")]
             {
                 AsyncHandler::spawn(move || async move {
@@ -64,6 +69,16 @@ pub fn use_tun(mut config: Mapping, enable: bool) -> Mapping {
                     crate::utils::resolve::dns::set_public_dns("114.114.114.114".to_string()).await;
                 });
             }
+        }
+
+        // 明确写入 TUN 的 IPv6 地址，避免依赖 mihomo 的隐式默认值。
+        // 注意：mihomo 在启动时若本机没有全局 IPv6，仍会清空该字段；
+        // 运行期的 IPv6 就绪事件会通过 PATCH /configs 补回来。
+        if ipv6_val && !tun_val.contains_key(Value::from("inet6-address")) {
+            tun_val.insert(
+                Value::from("inet6-address"),
+                Value::Sequence(vec![Value::String("fdfe:dcba:9876::1/126".into())]),
+            );
         }
 
         // 当TUN启用时，将修改后的DNS配置写回

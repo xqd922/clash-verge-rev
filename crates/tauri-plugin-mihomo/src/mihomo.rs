@@ -710,7 +710,10 @@ impl Mihomo {
     pub async fn delay_proxy_by_name(&self, proxy_name: &str, test_url: &str, timeout: u32) -> Result<ProxyDelay> {
         let proxy_name_encode = urlencoding::encode(proxy_name);
         let suffix_url = format!("/proxies/{proxy_name_encode}/delay");
-        let req_timeout = Duration::from_millis(timeout as u64);
+        // Give the local IPC request a small buffer over the core's own timeout:
+        // mihomo still returns at `timeout`, but a result that lands just after it
+        // is no longer turned into a false "Error" by the client timeout.
+        let req_timeout = Duration::from_millis(timeout as u64) + DEFAULT_REQUEST_TIMEOUT;
         let client = self
             .build_request(Method::GET, &suffix_url)?
             .query(&[("timeout", &timeout.to_string()), ("url", &test_url.to_string())])

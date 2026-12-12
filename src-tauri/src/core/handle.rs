@@ -62,6 +62,10 @@ impl Handle {
         Self::send_event(FrontendEvent::ProfileUpdateCompleted { uid });
     }
 
+    pub fn notify_network_changed(ipv6_ready: bool) {
+        Self::send_event(FrontendEvent::NetworkChanged { ipv6_ready });
+    }
+
     pub fn notice_message<S: AsRef<str>, M: Into<String>>(status: S, msg: M) {
         let status_str = status.as_ref();
         let msg_str = msg.into();

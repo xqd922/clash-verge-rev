@@ -4,6 +4,7 @@ pub mod handle;
 pub mod hotkey;
 pub mod logger;
 pub mod manager;
+pub mod network_watch;
 mod notification;
 pub mod service;
 pub mod sysopt;

@@ -55,6 +55,7 @@ pub fn resolve_setup_async() {
         Config::verify_config_initialization().await;
         init_window().await;
         WindowManager::start_renderer_watchdog();
+        crate::core::network_watch::start();
 
         let core_init = AsyncHandler::spawn(|| async {
             init_service_manager().await;

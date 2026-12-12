@@ -435,6 +435,10 @@ export async function getNetworkInterfacesInfo() {
   return invoke<INetworkInterface[]>('get_network_interfaces_info')
 }
 
+export async function getNetworkStatus() {
+  return invoke<{ ipv6_ready: boolean }>('get_network_status')
+}
+
 export async function createWebdavBackup() {
   return invoke<void>('create_webdav_backup')
 }

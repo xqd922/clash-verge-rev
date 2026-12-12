@@ -140,6 +140,9 @@ windows = { version = "0.62.2", features = [
   "Win32_Globalization",
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
 ] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

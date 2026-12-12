@@ -104,3 +104,16 @@ pub fn get_network_interfaces_info() -> CmdResult<Vec<NetworkInterface>> {
 pub fn is_port_in_use(port: u16) -> bool {
     TcpListener::bind(("127.0.0.1", port)).is_err()
 }
+
+#[derive(serde::Serialize)]
+pub struct NetworkStatus {
+    pub ipv6_ready: bool,
+}
+
+/// 当前本机是否已有可用的全局 IPv6 地址（Preferred，非 tentative/deprecated）
+#[tauri::command]
+pub fn get_network_status() -> NetworkStatus {
+    NetworkStatus {
+        ipv6_ready: crate::core::network_watch::is_ipv6_ready(),
+    }
+}

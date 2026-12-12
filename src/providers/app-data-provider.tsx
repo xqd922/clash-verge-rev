@@ -15,6 +15,7 @@ import {
   getRunningMode,
   getSystemProxy,
 } from '@/services/cmds'
+import delayManager from '@/services/delay'
 import { queryClient } from '@/services/query-client'
 
 import {
@@ -65,6 +66,12 @@ export const AppDataProvider = ({
     queryFn: calcuProxies,
     ...TQ_MIHOMO,
   })
+
+  // 事件回调里读取最新值，避免因为数据变化反复重装监听器。
+  const proxiesRef = useRef(proxiesData)
+  proxiesRef.current = proxiesData
+  const latencyTimeoutRef = useRef(verge?.default_latency_timeout || 2000)
+  latencyTimeoutRef.current = verge?.default_latency_timeout || 2000
 
   const {
     data: clashConfig,
@@ -151,6 +158,21 @@ export const AppDataProvider = ({
       refreshProxy().catch(() => {})
     }
 
+    const handleNetworkChanged = (event: {
+      payload?: { ipv6_ready?: boolean }
+    }) => {
+      if (!event.payload?.ipv6_ready) return
+
+      // 本机 IPv6 刚就绪：丢掉切网瞬间缓存的超时结果，并立即重测
+      // 当前选中的节点，而不是等 5 分钟的 url-test 周期。
+      const groups = proxiesRef.current?.groups ?? []
+      delayManager.clearCache()
+      void delayManager
+        .retestSelected(groups, latencyTimeoutRef.current)
+        .then(() => refreshProxy())
+        .catch(() => {})
+    }
+
     const initializeListeners = async () => {
       try {
         const unlistenProfile = await listen<string>(
@@ -170,6 +192,16 @@ export const AppDataProvider = ({
         cleanupFns.push(unlistenProxy)
       } catch (error) {
         console.warn('[AppDataProvider] 设置 Tauri 事件监听器失败:', error)
+      }
+
+      try {
+        const unlistenNetwork = await listen<{ ipv6_ready: boolean }>(
+          'verge://network-changed',
+          handleNetworkChanged,
+        )
+        cleanupFns.push(unlistenNetwork)
+      } catch (error) {
+        console.warn('[AppDataProvider] 监听网络变化事件失败:', error)
       }
     }
 

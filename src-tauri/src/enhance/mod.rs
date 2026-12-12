@@ -632,14 +632,26 @@ async fn apply_dns_settings(mut config: Mapping, enable_dns_settings: bool) -> M
                 logging!(info, Type::Core, "apply hosts configuration");
             }
 
-            if let Some(dns_value) = dns_config.get("dns") {
-                if let Some(dns_mapping) = dns_value.as_mapping() {
-                    config.insert("dns".into(), dns_mapping.clone().into());
-                    logging!(info, Type::Core, "apply dns_config.yaml (dns section)");
+            let dns_override = match dns_config.get("dns") {
+                Some(Value::Mapping(dns)) => Some(dns.clone()),
+                Some(_) => None,
+                None => Some(dns_config.clone()),
+            };
+
+            if let Some(dns_override) = dns_override {
+                // Merge instead of replace: use_tun() already wrote dns.ipv6 and
+                // fake-ip settings; a dns_config.yaml without those keys must not
+                // silently drop them.
+                let mut dns = config
+                    .get("dns")
+                    .and_then(Value::as_mapping)
+                    .cloned()
+                    .unwrap_or_default();
+                for (key, value) in dns_override {
+                    dns.insert(key, value);
                 }
-            } else {
-                config.insert("dns".into(), dns_config.into());
-                logging!(info, Type::Core, "apply dns_config.yaml");
+                config.insert("dns".into(), Value::Mapping(dns));
+                logging!(info, Type::Core, "merge dns_config.yaml into generated dns");
             }
         }
     }
